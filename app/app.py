@@ -10,6 +10,8 @@ import streamlit as st
 from chatbot_backend import RCOEMChatbotBackend
 from gtts import gTTS
 import io
+import json
+from datetime import datetime
 from typing import Tuple, Dict, Any
 
 # Configuration Constants
@@ -269,6 +271,24 @@ def render_source_badge(source: str) -> None:
     elif source == "fallback":
         st.markdown('<span class="source-badge badge-fallback">System Fallback Warning</span>', unsafe_allow_html=True)
 
+# 4b. Export conversation history to JSON
+def export_conversation_to_json() -> str:
+    """
+    Exports the current conversation history to JSON format.
+    
+    Returns:
+        str: JSON string of the conversation with metadata
+    """
+    export_data = {
+        "metadata": {
+            "app": "RCOEM AI ChatBot",
+            "export_timestamp": datetime.now().isoformat(),
+            "message_count": len(st.session_state.messages)
+        },
+        "conversation": st.session_state.messages
+    }
+    return json.dumps(export_data, indent=2, ensure_ascii=False)
+
 # 5. Initialize Session States (History and Memory)
 if "messages" not in st.session_state:
     # Initial greeting
@@ -398,6 +418,21 @@ with st.sidebar:
             st.info("PDF knowledge store cleared.")
             st.rerun()
 
+    st.markdown("---")
+    
+    # Export Conversation Button
+    st.markdown("### 💾 Save Conversation")
+    if st.button("📥 Download Chat History (JSON)", use_container_width=True):
+        json_data = export_conversation_to_json()
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        st.download_button(
+            label="Click to Download JSON",
+            data=json_data,
+            file_name=f"rcoem_chatbot_history_{timestamp}.json",
+            mime="application/json",
+            use_container_width=True
+        )
+    
     st.markdown("---")
     
     # Reset Chat History Button
