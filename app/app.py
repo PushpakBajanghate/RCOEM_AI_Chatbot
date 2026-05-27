@@ -10,11 +10,25 @@ import streamlit as st
 from chatbot_backend import RCOEMChatbotBackend
 from gtts import gTTS
 import io
+from typing import Tuple, Dict, Any
+
+# Configuration Constants
+APP_TITLE = "RCOEM AI ChatBot"
+APP_ICON = "🏫"
+MODEL_DIR = "model/fine_tuned_distilgpt2"
+BASE_MODEL = "distilgpt2"
+FAQ_PATH = "dataset/rcoem_faq.json"
+TTS_MAX_CHARS = 300
+TTS_LANGUAGE = "en"
+TTS_REGION = "co.in"
+DEFAULT_TEMPERATURE = 0.7
+DEFAULT_SIMILARITY_THRESHOLD = 0.72
+DEFAULT_MAX_TOKENS = 80
 
 # 1. Page Configuration and Styling
 st.set_page_config(
-    page_title="RCOEM AI ChatBot",
-    page_icon="🏫",
+    page_title=APP_TITLE,
+    page_icon=APP_ICON,
     layout="wide",
     initial_sidebar_state="expanded"
 )
@@ -184,33 +198,78 @@ st.markdown(custom_css, unsafe_allow_html=True)
 
 # 2. Cache Loader for Chatbot Backend
 @st.cache_resource(show_spinner="Initializing RCOEM AI Engine & Vector Models...")
-def load_chatbot_backend():
-    # Cache ensures the models are loaded exactly once into RAM
-    return RCOEMChatbotBackend(
-        model_dir="model/fine_tuned_distilgpt2",
-        base_model_name="distilgpt2",
-        faq_path="dataset/rcoem_faq.json"
-    )
+def load_chatbot_backend() -> RCOEMChatbotBackend:
+    """
+    Loads and caches the chatbot backend with fine-tuned language model.
+    Cache ensures models are loaded exactly once into RAM.
+    
+    Returns:
+        RCOEMChatbotBackend: Initialized chatbot instance
+    """
+    try:
+        return RCOEMChatbotBackend(
+            model_dir=MODEL_DIR,
+            base_model_name=BASE_MODEL,
+            faq_path=FAQ_PATH
+        )
+    except Exception as e:
+        st.error(f"Failed to initialize chatbot backend: {str(e)}")
+        raise
 
 # Load the backend
 backend = load_chatbot_backend()
 
 # 3. Handle Voice Synthesis (gTTS)
-def speak_text(text):
-    """Generates an in-memory MP3 file of the text and returns audio bytes."""
+def speak_text(text: str) -> Any:
+    """
+    Generates an in-memory MP3 file of the text using Google Text-to-Speech.
+    
+    Args:
+        text (str): The text to convert to speech
+        
+    Returns:
+        bytes: MP3 audio data, or None if synthesis fails
+    """
     try:
         # Filter out markdown-style links or special badges before speaking
         cleaned_text = text.replace("**", "").replace("Based on your uploaded document:", "")
-        tts = gTTS(text=cleaned_text[:300], lang='en', tld='co.in', slow=False) # Speech capped at 300 chars for speed
+        # Limit text length for faster synthesis
+        cleaned_text = cleaned_text[:TTS_MAX_CHARS]
+        
+        tts = gTTS(
+            text=cleaned_text, 
+            lang=TTS_LANGUAGE, 
+            tld=TTS_REGION, 
+            slow=False
+        )
         fp = io.BytesIO()
         tts.write_to_fp(fp)
         fp.seek(0)
         return fp.read()
     except Exception as e:
-        print(f"TTS Error: {e}")
+        st.warning(f"Text-to-speech temporarily unavailable: {str(e)}")
         return None
 
-# 4. Initialize Session States (History and Memory)
+# 4. Utility function for rendering source badges
+def render_source_badge(source: str) -> None:
+    """
+    Renders a styled source badge based on the source type.
+    
+    Args:
+        source (str): The source type (semantic_faq, fine_tuned_llm, base_llm, pdf_retrieval, fallback, or greeting)
+    """
+    if source == "semantic_faq":
+        st.markdown('<span class="source-badge badge-faq">Verified FAQ Directory</span>', unsafe_allow_html=True)
+    elif source == "fine_tuned_llm":
+        st.markdown('<span class="source-badge badge-llm">AI Generative Model (Fine-Tuned)</span>', unsafe_allow_html=True)
+    elif source == "base_llm":
+        st.markdown('<span class="source-badge badge-llm">AI Generative Model (Base)</span>', unsafe_allow_html=True)
+    elif source == "pdf_retrieval":
+        st.markdown('<span class="source-badge badge-pdf">Uploaded Document RAG</span>', unsafe_allow_html=True)
+    elif source == "fallback":
+        st.markdown('<span class="source-badge badge-fallback">System Fallback Warning</span>', unsafe_allow_html=True)
+
+# 5. Initialize Session States (History and Memory)
 if "messages" not in st.session_state:
     # Initial greeting
     st.session_state.messages = [
@@ -224,7 +283,7 @@ if "messages" not in st.session_state:
 if "faq_clicked" not in st.session_state:
     st.session_state.faq_clicked = None
 
-# 5. Sidebar Layout & Controls
+# 6. Sidebar Layout & Controls
 with st.sidebar:
     # Branding Card
     st.markdown(
@@ -286,7 +345,7 @@ with st.sidebar:
             "Semantic Threshold", 
             min_value=0.50, 
             max_value=0.90, 
-            value=0.72, 
+            value=DEFAULT_SIMILARITY_THRESHOLD, 
             step=0.02,
             help="Higher values force strict directory lookups. Lower values allow broader matching."
         )
@@ -295,7 +354,7 @@ with st.sidebar:
             "Creativity (Temperature)", 
             min_value=0.1, 
             max_value=1.2, 
-            value=0.7, 
+            value=DEFAULT_TEMPERATURE, 
             step=0.05,
             help="Higher values make AI generation more diverse, lower values make it more focused."
         )
@@ -304,7 +363,7 @@ with st.sidebar:
             "Max Response Length", 
             min_value=30, 
             max_value=150, 
-            value=80, 
+            value=DEFAULT_MAX_TOKENS, 
             step=10,
             help="Limits the maximum word tokens generated by the AI model."
         )
@@ -366,16 +425,7 @@ for message in st.session_state.messages:
         st.markdown(message["content"])
         # Display custom styled pill badge for answer source
         if "source" in message and message["source"] != "greeting":
-            source = message["source"]
-            if source == "semantic_faq":
-                st.markdown('<span class="source-badge badge-faq">Verified FAQ Directory</span>', unsafe_allow_html=True)
-            elif source in ["fine_tuned_llm", "base_llm"]:
-                label = "AI Generative Model (Fine-Tuned)" if source == "fine_tuned_llm" else "AI Generative Model (Base)"
-                st.markdown(f'<span class="source-badge badge-llm">{label}</span>', unsafe_allow_html=True)
-            elif source == "pdf_retrieval":
-                st.markdown('<span class="source-badge badge-pdf">Uploaded Document RAG</span>', unsafe_allow_html=True)
-            elif source == "fallback":
-                st.markdown('<span class="source-badge badge-fallback">System Fallback Warning</span>', unsafe_allow_html=True)
+            render_source_badge(message["source"])
 
 # 7. Response Processing Logic
 user_query = None
@@ -436,15 +486,7 @@ if user_query:
             response_placeholder.markdown(answer)
             
             # Display source tag
-            if source == "semantic_faq":
-                st.markdown('<span class="source-badge badge-faq">Verified FAQ Directory</span>', unsafe_allow_html=True)
-            elif source in ["fine_tuned_llm", "base_llm"]:
-                label = "AI Generative Model (Fine-Tuned)" if source == "fine_tuned_llm" else "AI Generative Model (Base)"
-                st.markdown(f'<span class="source-badge badge-llm">{label}</span>', unsafe_allow_html=True)
-            elif source == "pdf_retrieval":
-                st.markdown('<span class="source-badge badge-pdf">Uploaded Document RAG</span>', unsafe_allow_html=True)
-            elif source == "fallback":
-                st.markdown('<span class="source-badge badge-fallback">System Fallback Warning</span>', unsafe_allow_html=True)
+            render_source_badge(source)
 
             # Generate Voice (Bonus)
             if enable_voice:
