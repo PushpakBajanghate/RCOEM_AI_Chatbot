@@ -413,7 +413,7 @@ with st.sidebar:
         st.rerun()
 
     # Information Footer
-    st.caption("Designed for RCOEM Mini-Projects & Hackathons. Built using Python, Streamlit, PyTorch, & Hugging Face.")
+    st.caption("🚀 RCOEM AI ChatBot | Your Personal AI Assistant for Campus Life | Powered by Python, Streamlit, PyTorch & Hugging Face")
 
 # 6. Main Chat Area Setup
 st.markdown('<h1 class="main-title">🏫 RCOEM AI ChatBot</h1>', unsafe_allow_html=True)
